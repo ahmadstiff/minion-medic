@@ -51,6 +51,15 @@ def test_env_var_status_ignores_non_env_keys():
     assert env_var_status({"api_key": "literal-secret", "model": "x"}) == {}
 
 
+def test_env_var_status_drops_env_field_that_is_not_a_valid_var_name():
+    config = {"api_key_env": "gsk_realsecretvalue"}
+
+    result = env_var_status(config)
+
+    assert result == {}
+    assert "gsk_realsecretvalue" not in result
+
+
 def test_env_var_status_ignores_non_string_env_value():
     assert env_var_status({"api_key_env": 123}) == {}
 
@@ -100,6 +109,15 @@ def test_read_config_returns_redacted_config_and_env_var_status(tmp_path, monkey
         == "GROQ_API_KEY"
     )
     assert result["env_vars_set"] == {"GROQ_API_KEY": True}
+
+
+def test_read_config_does_not_leak_a_secret_pasted_into_an_env_name_field(tmp_path):
+    config_path = _write_config(tmp_path, {"api_key_env": "gsk_realsecretvalue"})
+    (read_config,) = config_tools(config_path)
+
+    raw_result = read_config()
+
+    assert "gsk_realsecretvalue" not in raw_result
 
 
 def test_read_config_raises_on_missing_file(tmp_path):
