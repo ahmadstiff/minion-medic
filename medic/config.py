@@ -172,8 +172,7 @@ def config_tools(config_path: Path) -> list[Callable[..., str]]:
 
     @tool(min_scope="WRITE_SAFE")
     def apply_config_fix(key_path: list[str], value: str | list[str]) -> str:
-        """Set one allowed agents.json key: an agent's provider or default_channel, a model
-        connection's models list, or its provider_config_overrides.api_key_env."""
+        """Set an agent's provider or default_channel, or a connection's models or api_key_env."""
         config = _load_config(config_path)
         old_value = _get_path(config, key_path)
         new_config = apply_fix(config, key_path, value)
