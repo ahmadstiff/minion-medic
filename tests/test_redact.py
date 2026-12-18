@@ -101,6 +101,22 @@ def test_redact_leaves_string_without_home_prefix_untouched():
     assert redact({"path": "/etc/hosts"}) == {"path": "/etc/hosts"}
 
 
+def test_redact_skips_home_replacement_when_home_is_root(monkeypatch):
+    monkeypatch.setattr(Path, "home", lambda: Path("/"))
+
+    assert redact({"path": "/etc/hosts"}) == {"path": "/etc/hosts"}
+
+
+def test_redact_skips_home_replacement_when_home_is_empty(monkeypatch):
+    class _EmptyHome:
+        def __str__(self):
+            return ""
+
+    monkeypatch.setattr(Path, "home", lambda: _EmptyHome())
+
+    assert redact({"path": "/etc/hosts"}) == {"path": "/etc/hosts"}
+
+
 # structure: nesting, non-string types, non-mutation
 
 

@@ -15,7 +15,7 @@ def _is_secret_key(key: str) -> bool:
 
 def _redact_string(value: str) -> str:
     home = str(Path.home())
-    if home:
+    if home not in ("", "/"):
         value = value.replace(home, "~")
     value = _CREDENTIAL_TOKEN_PATTERN.sub(_REDACTED, value)
     value = _BEARER_TOKEN_PATTERN.sub(_REDACTED, value)
