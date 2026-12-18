@@ -10,8 +10,8 @@ MAX_ISSUES = 10
 MAX_STRING_LENGTH = 300
 DOCTOR_TIMEOUT_SECONDS = 30
 _STDERR_PREVIEW_LENGTH = 500
-# fail before warn; any other status value sorts after both
-_STATUS_ORDER = {"fail": 0, "warn": 1}
+_UNKNOWN_STATUS_SORTS_LAST = 2
+_STATUS_SORT_ORDER = {"fail": 0, "warn": 1}
 
 
 def _truncate(value, limit=MAX_STRING_LENGTH):
@@ -29,9 +29,22 @@ def summarize_doctor(report: dict) -> dict:
     if not isinstance(checks, list):
         raise ValueError(f"doctor report 'checks' must be a list, got {type(checks).__name__}")
 
-    summary = report.get("summary") or {}
+    summary = report.get("summary")
+    if summary is None:
+        summary = {}
+    elif not isinstance(summary, dict):
+        raise ValueError(
+            f"doctor report 'summary' must be a JSON object, got {type(summary).__name__}"
+        )
+
+    for index, check in enumerate(checks):
+        if not isinstance(check, dict):
+            raise ValueError(
+                f"doctor report 'checks[{index}]' must be a JSON object, got {type(check).__name__}"
+            )
+
     issues = [c for c in checks if c.get("status") != "ok"]
-    issues.sort(key=lambda c: _STATUS_ORDER.get(c.get("status"), 2))
+    issues.sort(key=lambda c: _STATUS_SORT_ORDER.get(c.get("status"), _UNKNOWN_STATUS_SORTS_LAST))
 
     reduced = []
     for check in issues[:MAX_ISSUES]:

@@ -77,6 +77,35 @@ def test_summarize_doctor_rejects_non_list_checks():
         summarize_doctor({"checks": "nope", "summary": {}})
 
 
+def test_summarize_doctor_rejects_non_object_check_element():
+    report = _report(["not a check object"])
+
+    with pytest.raises(ValueError, match="checks"):
+        summarize_doctor(report)
+
+
+def test_summarize_doctor_rejects_non_object_summary():
+    report = _report([_check("a", "fail")])
+    report["summary"] = ["not", "an", "object"]
+
+    with pytest.raises(ValueError, match="summary"):
+        summarize_doctor(report)
+
+
+def test_summarize_doctor_allows_missing_summary():
+    report = {"checks": [_check("a", "fail")]}
+
+    result = summarize_doctor(report)
+
+    assert result["summary"] == {
+        "status": None,
+        "ok": None,
+        "counts": None,
+        "provider": None,
+        "agent": None,
+    }
+
+
 def test_summarize_doctor_handles_empty_checks():
     result = summarize_doctor(_report([]))
 
@@ -99,6 +128,15 @@ def test_summarize_doctor_truncates_long_strings():
 
     assert len(issue["summary"]) == MAX_STRING_LENGTH + len("...")
     assert issue["summary"].endswith("...")
+
+
+def test_summarize_doctor_does_not_truncate_string_at_exact_max_length():
+    exact_summary = "x" * MAX_STRING_LENGTH
+    report = _report([_check("a", "fail", summary=exact_summary)])
+
+    issue = summarize_doctor(report)["issues"][0]
+
+    assert issue["summary"] == exact_summary
 
 
 def test_summarize_doctor_caps_number_of_issues():
