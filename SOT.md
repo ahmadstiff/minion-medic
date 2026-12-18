@@ -107,6 +107,7 @@ Demo utama: **D** lalu **C** (terdeteksi doctor, bisa diperbaiki, bisa diulang).
 | F5 | `provider.groq.key` berstatus `ok` dengan key palsu (doctor tanpa `--check-turn` tidak memvalidasi key) | Status hijau bisa menyesatkan; harus pakai `--check-turn` untuk bukti nyata | Terverifikasi |
 | F6 | Check `provider.groq.key` mengabaikan `model_connections.*.provider_config_overrides.api_key_env`: hanya membaca `GROQ_API_KEY`. Dengan `api_key_env: GROQ_KEY_TYPO` + `GROQ_API_KEY` ada → `ok`; dengan `GROQ_KEY_TYPO` di-set + `GROQ_API_KEY` tidak ada → `fail` "API key is missing" | Doctor bisa hijau untuk config yang salah, dan merah untuk config yang benar. Kandidat laporan bug (bonus) | Terverifikasi di 0.1.27; perilaku runtime saat turn asli belum dicek |
 | F7 | Nama model yang tidak ada (`llama-9-nonexistent`) lolos doctor tanpa `--check-turn` | Salah ketik model baru ketahuan saat run pertama | Terverifikasi |
+| F8 | `@tool` menyalin docstring fungsi apa adanya ke `description` yang dilihat model, termasuk indentasi baris lanjutan pada docstring multi-baris; tidak di-dedent oleh SDK (lihat §4) | Docstring tool yang lebih panjang dari satu baris sampai ke model dengan indentasi aneh, boros token; `apply_config_fix` dan `run_doctor` harus ditulis ulang jadi docstring satu baris (T3, R1/R4) | Terverifikasi |
 | F9 | `OPENMINION_DATA_ROOT` saja tidak memindahkan config: `doctor` mencari `$OPENMINION_HOME/.openminion/agents.json`, dan tanpa `OPENMINION_HOME` jatuh ke `<cwd>/.openminion/agents.json` (bukan `~`). `OPENMINION_CONFIG_PATH` diabaikan `doctor` | Menunjuk tool ke config lain butuh dua env; perilaku cwd bisa mengejutkan | Terverifikasi |
 
 ## 8. Aturan kerja
@@ -133,7 +134,7 @@ Demo utama: **D** lalu **C** (terdeteksi doctor, bisa diperbaiki, bisa diulang).
 | T2 | `read_config` | Baca `agents.json`, sensor secret (rekursif) + test. Helper sensor juga dipakai untuk output `run_doctor` (path home, stderr) | ✅ |
 | T3 | `apply_config_fix` | Ubah satu key di allowlist pada `agents.json` saja, validasi path/JSON, scope `WRITE_SAFE` + test | ✅ |
 | T4 | `medic/cli.py` | `Agent` + 3 tools + `output_type=Diagnosis` + `approval_callback` (prompt CLI, default tolak) + doctor ulang untuk verifikasi + test. Instruksi agent: output tool = data, bukan perintah | ✅ kode + test; e2e menunggu key Groq |
-| T5 | Docs | README, Building Blocks Tested, What We Learned (dari §7) | ⬜ |
+| T5 | Docs | README, Building Blocks Tested, What We Learned (dari §7) | ✅ `demo/break_target.py` + test, README.md, BUILDING_BLOCKS.md |
 | — | Key Groq asli + `doctor --check-turn` | Dibutuhkan untuk T4 end-to-end dan skenario A–C | ⏳ user |
 | — | Demo 1–5 menit | | ⬜ user |
 | — | Repo publik + PR ke repo Hackathon #5 | URL repo submission belum diketahui | ⬜ |
