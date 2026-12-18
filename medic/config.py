@@ -1,5 +1,6 @@
 """Read the OpenMinion agents.json config and apply allowlisted fixes to it."""
 
+import contextlib
 import json
 import os
 import re
@@ -148,7 +149,8 @@ def _atomic_write(path: Path, content: str, mode: int) -> None:
         os.chmod(tmp_name, mode)
         os.replace(tmp_name, path)
     except BaseException:
-        os.unlink(tmp_name)
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(tmp_name)
         raise
 
 
