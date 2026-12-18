@@ -6,6 +6,8 @@ import sys
 
 from openminion import tool
 
+from medic.redact import redact
+
 MAX_ISSUES = 10
 MAX_STRING_LENGTH = 300
 DOCTOR_TIMEOUT_SECONDS = 30
@@ -88,7 +90,7 @@ def run_doctor() -> str:
     try:
         report = json.loads(result.stdout)
     except json.JSONDecodeError as exc:
-        stderr_preview = _truncate(result.stderr, _STDERR_PREVIEW_LENGTH)
+        stderr_preview = redact(_truncate(result.stderr, _STDERR_PREVIEW_LENGTH))
         raise RuntimeError(f"openminion doctor produced invalid JSON: {stderr_preview}") from exc
 
-    return json.dumps(summarize_doctor(report))
+    return json.dumps(redact(summarize_doctor(report)))

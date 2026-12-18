@@ -1,6 +1,7 @@
 import json
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -198,6 +199,33 @@ def test_run_doctor_raises_on_invalid_json_stdout(monkeypatch):
 
     with pytest.raises(RuntimeError, match="invalid JSON"):
         run_doctor()
+
+
+def test_run_doctor_redacts_credential_from_stderr_in_error_message(monkeypatch):
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda *a, **k: _FakeCompletedProcess(stdout="not json", stderr="key=gsk_realsecret"),
+    )
+
+    with pytest.raises(RuntimeError) as exc_info:
+        run_doctor()
+
+    assert "gsk_realsecret" not in str(exc_info.value)
+
+
+def test_run_doctor_redacts_home_path_and_credential_from_summary(monkeypatch):
+    report = _report(
+        [_check("a", "fail", summary=f"config at {Path.home()}/.openminion, key gsk_realsecret")]
+    )
+    monkeypatch.setattr(
+        subprocess, "run", lambda *a, **k: _FakeCompletedProcess(stdout=json.dumps(report))
+    )
+
+    result = run_doctor()
+
+    assert str(Path.home()) not in result
+    assert "gsk_realsecret" not in result
 
 
 def test_run_doctor_raises_on_timeout(monkeypatch):
