@@ -55,7 +55,7 @@ def config_tools(config_path: Path) -> list[Callable[[], str]]:
         except json.JSONDecodeError as exc:
             raise ValueError("config file is not valid JSON") from exc
         if not isinstance(config, dict):
-            raise ValueError("config file must contain a JSON object") from None
+            raise ValueError("config file must contain a JSON object")
         return json.dumps({"config": redact(config), "env_vars_set": env_var_status(config)})
 
     return [read_config]
