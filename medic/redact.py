@@ -4,7 +4,8 @@ import re
 from pathlib import Path
 
 _SECRET_KEY_PATTERN = re.compile(r"api_key|token|secret|password|authorization", re.IGNORECASE)
-_CREDENTIAL_PREFIX_PATTERN = re.compile(r"gsk_|sk-|sk_|Bearer ")
+_CREDENTIAL_TOKEN_PATTERN = re.compile(r"\b(?:gsk_|sk-|sk_)[A-Za-z0-9_\-]{8,}")
+_BEARER_TOKEN_PATTERN = re.compile(r"Bearer\s+\S+")
 _REDACTED = "[REDACTED]"
 
 
@@ -16,8 +17,8 @@ def _redact_string(value: str) -> str:
     home = str(Path.home())
     if home:
         value = value.replace(home, "~")
-    if _CREDENTIAL_PREFIX_PATTERN.search(value):
-        return _REDACTED
+    value = _CREDENTIAL_TOKEN_PATTERN.sub(_REDACTED, value)
+    value = _BEARER_TOKEN_PATTERN.sub(_REDACTED, value)
     return value
 
 

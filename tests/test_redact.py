@@ -47,15 +47,15 @@ def test_redact_redacts_non_string_secret_value():
 
 
 def test_redact_replaces_gsk_prefixed_string():
-    assert redact({"note": "gsk_abcdefg"}) == {"note": "[REDACTED]"}
+    assert redact({"note": "gsk_abcdefgh"}) == {"note": "[REDACTED]"}
 
 
 def test_redact_replaces_sk_dash_prefixed_string():
-    assert redact({"note": "sk-abcdefg"}) == {"note": "[REDACTED]"}
+    assert redact({"note": "sk-abcdefgh"}) == {"note": "[REDACTED]"}
 
 
 def test_redact_replaces_sk_underscore_prefixed_string():
-    assert redact({"note": "sk_abcdefg"}) == {"note": "[REDACTED]"}
+    assert redact({"note": "sk_abcdefgh"}) == {"note": "[REDACTED]"}
 
 
 def test_redact_replaces_bearer_prefixed_string():
@@ -67,7 +67,25 @@ def test_redact_leaves_plain_string_untouched():
 
 
 def test_redact_redacts_credential_string_in_list():
-    assert redact(["gsk_abcdefg", "fine"]) == ["[REDACTED]", "fine"]
+    assert redact(["gsk_abcdefgh", "fine"]) == ["[REDACTED]", "fine"]
+
+
+def test_redact_leaves_ordinary_hyphenated_word_untouched():
+    assert redact({"note": "task-runner"}) == {"note": "task-runner"}
+
+
+def test_redact_leaves_other_ordinary_hyphenated_word_untouched():
+    assert redact({"note": "disk-usage"}) == {"note": "disk-usage"}
+
+
+def test_redact_replaces_only_credential_token_keeping_surrounding_text():
+    result = redact({"note": "key is gsk_abcdefgh12345 here"})
+    assert result == {"note": "key is [REDACTED] here"}
+
+
+def test_redact_replaces_bearer_token_keeping_surrounding_text():
+    result = redact({"note": "Authorization: Bearer gsk_abcdefgh12345 end"})
+    assert result == {"note": "Authorization: [REDACTED] end"}
 
 
 # home directory prefix
