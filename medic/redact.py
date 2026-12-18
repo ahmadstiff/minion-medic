@@ -10,9 +10,15 @@ _CREDENTIAL_TOKEN_PATTERN = re.compile(r"\b(?:gsk_|sk-|sk_)[A-Za-z0-9_\-]{8,}")
 _BEARER_TOKEN_PATTERN = re.compile(r"Bearer\s+\S+")
 _REDACTED = "[REDACTED]"
 
+ENV_VAR_NAME_PATTERN = re.compile(r"^[A-Z_][A-Z0-9_]*$")
+
 
 def _is_secret_key(key: str) -> bool:
     return bool(_SECRET_KEY_PATTERN.search(key)) and not key.lower().endswith("_env")
+
+
+def _is_invalid_env_name_string(item: JSONValue) -> bool:
+    return isinstance(item, str) and item != "" and not ENV_VAR_NAME_PATTERN.match(item)
 
 
 def _redact_string(value: str) -> str:
@@ -29,7 +35,9 @@ def redact(value: JSONValue) -> JSONValue:
     if isinstance(value, dict):
         result: dict[str, JSONValue] = {}
         for key, item in value.items():
-            if isinstance(key, str) and _is_secret_key(key) and item != "":
+            if isinstance(key, str) and key.lower().endswith("_env"):
+                result[key] = _REDACTED if _is_invalid_env_name_string(item) else redact(item)
+            elif isinstance(key, str) and _is_secret_key(key) and item != "":
                 result[key] = _REDACTED
             else:
                 result[key] = redact(item)

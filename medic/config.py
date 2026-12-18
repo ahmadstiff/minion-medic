@@ -2,15 +2,12 @@
 
 import json
 import os
-import re
 from collections.abc import Callable
 from pathlib import Path
 
 from openminion import tool
 
-from medic.redact import redact
-
-_ENV_VAR_NAME_PATTERN = re.compile(r"^[A-Z_][A-Z0-9_]*$")
+from medic.redact import ENV_VAR_NAME_PATTERN, redact
 
 
 def _walk_env_keys(value, result: dict[str, bool]) -> None:
@@ -20,7 +17,7 @@ def _walk_env_keys(value, result: dict[str, bool]) -> None:
                 isinstance(key, str)
                 and key.lower().endswith("_env")
                 and isinstance(item, str)
-                and _ENV_VAR_NAME_PATTERN.match(item)
+                and ENV_VAR_NAME_PATTERN.match(item)
             ):
                 result[item] = bool(os.environ.get(item))
             _walk_env_keys(item, result)

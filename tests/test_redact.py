@@ -35,6 +35,18 @@ def test_redact_keeps_env_var_name_keys_visible():
     assert redact(config) == config
 
 
+def test_redact_keeps_empty_env_field_as_empty_string():
+    assert redact({"api_key_env": ""}) == {"api_key_env": ""}
+
+
+def test_redact_redacts_env_field_holding_a_literal_secret_instead_of_a_name():
+    assert redact({"api_key_env": "gsk_realsecretvalue"}) == {"api_key_env": "[REDACTED]"}
+
+
+def test_redact_redacts_env_field_with_lowercase_value_that_is_not_a_var_name():
+    assert redact({"api_key_env": "not-a-var-name"}) == {"api_key_env": "[REDACTED]"}
+
+
 def test_redact_keeps_empty_string_secret_as_empty_string():
     assert redact({"api_key": ""}) == {"api_key": ""}
 
