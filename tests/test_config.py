@@ -1,0 +1,171 @@
+import json
+import os
+
+import pytest
+
+from medic.config import config_tools, env_var_status
+
+# env_var_status
+
+
+def test_env_var_status_true_when_env_var_set(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "real-value")
+
+    assert env_var_status({"api_key_env": "GROQ_API_KEY"}) == {"GROQ_API_KEY": True}
+
+
+def test_env_var_status_false_when_env_var_unset(monkeypatch):
+    monkeypatch.delenv("GROQ_KEY_TYPO", raising=False)
+
+    assert env_var_status({"api_key_env": "GROQ_KEY_TYPO"}) == {"GROQ_KEY_TYPO": False}
+
+
+def test_env_var_status_false_when_env_var_set_but_empty(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "")
+
+    assert env_var_status({"api_key_env": "GROQ_API_KEY"}) == {"GROQ_API_KEY": False}
+
+
+def test_env_var_status_finds_key_nested_in_connection(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "real-value")
+    config = {
+        "agents": {
+            "main": {
+                "model_connections": {
+                    "groq": {"provider_config_overrides": {"api_key_env": "GROQ_API_KEY"}}
+                }
+            }
+        }
+    }
+
+    assert env_var_status(config) == {"GROQ_API_KEY": True}
+
+
+def test_env_var_status_walks_lists():
+    config = {"agents": [{"api_key_env": "X"}, {"api_key_env": "Y"}]}
+
+    assert env_var_status(config) == {"X": False, "Y": False}
+
+
+def test_env_var_status_ignores_non_env_keys():
+    assert env_var_status({"api_key": "literal-secret", "model": "x"}) == {}
+
+
+def test_env_var_status_ignores_non_string_env_value():
+    assert env_var_status({"api_key_env": 123}) == {}
+
+
+def test_env_var_status_never_returns_the_value_itself(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "super-secret-value")
+
+    result = env_var_status({"api_key_env": "GROQ_API_KEY"})
+
+    assert "super-secret-value" not in str(result)
+
+
+def test_env_var_status_handles_empty_config():
+    assert env_var_status({}) == {}
+
+
+# config_tools / read_config
+
+
+def _write_config(tmp_path, data):
+    path = tmp_path / "agents.json"
+    path.write_text(json.dumps(data))
+    return path
+
+
+def test_read_config_returns_redacted_config_and_env_var_status(tmp_path, monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "real-value")
+    config_path = _write_config(
+        tmp_path,
+        {
+            "provider": "groq",
+            "model_connections": {
+                "groq": {
+                    "api_key": "literal-secret",
+                    "provider_config_overrides": {"api_key_env": "GROQ_API_KEY"},
+                }
+            },
+        },
+    )
+    (read_config,) = config_tools(config_path)
+
+    result = json.loads(read_config())
+
+    assert result["config"]["model_connections"]["groq"]["api_key"] == "[REDACTED]"
+    assert (
+        result["config"]["model_connections"]["groq"]["provider_config_overrides"]["api_key_env"]
+        == "GROQ_API_KEY"
+    )
+    assert result["env_vars_set"] == {"GROQ_API_KEY": True}
+
+
+def test_read_config_raises_on_missing_file(tmp_path):
+    (read_config,) = config_tools(tmp_path / "missing.json")
+
+    with pytest.raises(ValueError, match="not found"):
+        read_config()
+
+
+def test_read_config_raises_on_invalid_json(tmp_path):
+    config_path = tmp_path / "agents.json"
+    config_path.write_text("{not valid json")
+    (read_config,) = config_tools(config_path)
+
+    with pytest.raises(ValueError, match="valid JSON"):
+        read_config()
+
+
+def test_read_config_raises_on_empty_file(tmp_path):
+    config_path = tmp_path / "agents.json"
+    config_path.write_text("")
+    (read_config,) = config_tools(config_path)
+
+    with pytest.raises(ValueError, match="valid JSON"):
+        read_config()
+
+
+def test_read_config_raises_on_non_object_top_level(tmp_path):
+    config_path = _write_config(tmp_path, ["not", "an", "object"])
+    (read_config,) = config_tools(config_path)
+
+    with pytest.raises(ValueError, match="JSON object"):
+        read_config()
+
+
+def test_read_config_raises_on_symlink(tmp_path):
+    real_path = _write_config(tmp_path, {"provider": "groq"})
+    symlink_path = tmp_path / "agents_link.json"
+    symlink_path.symlink_to(real_path)
+    (read_config,) = config_tools(symlink_path)
+
+    with pytest.raises(ValueError, match="symlink"):
+        read_config()
+
+
+def test_read_config_error_messages_contain_no_secret_or_file_content(tmp_path):
+    config_path = tmp_path / "agents.json"
+    config_path.write_text("gsk_realsecret but not valid json")
+    (read_config,) = config_tools(config_path)
+
+    with pytest.raises(ValueError) as exc_info:
+        read_config()
+
+    assert "gsk_realsecret" not in str(exc_info.value)
+    assert "not valid json" not in str(exc_info.value)
+
+
+def test_read_config_raises_on_unreadable_file(tmp_path):
+    config_path = _write_config(tmp_path, {"provider": "groq"})
+    config_path.chmod(0o000)
+    (read_config,) = config_tools(config_path)
+
+    try:
+        if os.access(config_path, os.R_OK):
+            pytest.skip("running as a user that bypasses file permissions")
+        with pytest.raises(ValueError, match="not readable"):
+            read_config()
+    finally:
+        config_path.chmod(0o644)
