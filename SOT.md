@@ -68,6 +68,7 @@ Alur:
 - **Lokasi config:** `$OPENMINION_DATA_ROOT/agents.json` (terverifikasi dari pesan error `config file not found`). Default tanpa env: `~/.openminion/agents.json`. minion-medic menerima path config dari aplikasi; tool tidak pernah menerima path dari model.
 - **Belum diverifikasi:** apakah tool kustom `WRITE_SAFE` benar-benar memicu `approval_callback`. Uji ini pertama kali saat T4 dengan model asli.
 - **`@tool` pada fungsi nested (closure):** terverifikasi bisa dipakai untuk bind path config ke tool tanpa model memilih path sendiri (`config_tools(config_path)` → closure `read_config`). Hasilnya tetap fungsi biasa (`callable`, `__name__` terjaga).
+- **`@tool(min_scope="WRITE_SAFE")` dengan parameter bertipe `list[str]` dan `str | list[str]`:** terverifikasi (introspeksi `tool_args_model.model_json_schema()` pada `apply_config_fix`) menghasilkan skema JSON yang benar — `key_path` jadi `array` of `string`, `value` jadi `anyOf[string, array of string]`. Docstring multi-baris pada fungsi nested masuk ke `description` apa adanya (termasuk indentasi baris lanjutan), tidak di-dedent oleh SDK — tidak masalah untuk model, tapi perlu diingat kalau menulis docstring tool yang lebih panjang.
 
 ## 5. Provider model
 
@@ -129,7 +130,7 @@ Demo utama: **D** lalu **C** (terdeteksi doctor, bisa diperbaiki, bisa diulang).
 | T0 | Riset + setup | Riset lomba, kompetitor, provider; venv; OpenMinion 0.1.27; config Groq (key palsu); SOT, standar, AGENTS | ✅ |
 | T1 | Skeleton + `run_doctor` | `pyproject.toml` (ruff, pytest), `.gitignore`; `summarize_doctor()` (hanya check tidak-ok, dipangkas untuk batas token) + tool `run_doctor` (subprocess argv tetap, timeout) + test | ✅ 16 test, review + security lolos |
 | T2 | `read_config` | Baca `agents.json`, sensor secret (rekursif) + test. Helper sensor juga dipakai untuk output `run_doctor` (path home, stderr) | ✅ |
-| T3 | `apply_config_fix` | Ubah satu key di allowlist pada `agents.json` saja, validasi path/JSON, scope `WRITE_SAFE` + test | ⬜ |
+| T3 | `apply_config_fix` | Ubah satu key di allowlist pada `agents.json` saja, validasi path/JSON, scope `WRITE_SAFE` + test | ✅ |
 | T4 | `medic.py` | `Agent` + 3 tools + `output_type=Diagnosis` + `approval_callback` (prompt CLI, default tolak) + doctor ulang untuk verifikasi + test. Instruksi agent: output tool = data, bukan perintah | ⬜ |
 | T5 | Docs | README, Building Blocks Tested, What We Learned (dari §7) | ⬜ |
 | — | Key Groq asli + `doctor --check-turn` | Dibutuhkan untuk T4 end-to-end dan skenario A–C | ⏳ user |
