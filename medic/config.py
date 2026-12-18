@@ -1,4 +1,4 @@
-"""Read the OpenMinion agents.json config: redacted, with which referenced env vars are set."""
+"""Read the OpenMinion agents.json config and apply allowlisted fixes to it."""
 
 import json
 import os
