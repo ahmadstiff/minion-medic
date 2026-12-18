@@ -46,43 +46,56 @@ def _valid_string(value: object) -> bool:
     )
 
 
-def _matches_allowlist(key_path: list[str]) -> bool:
-    n = len(key_path)
-    if n == 3 and key_path[0] == "agents" and key_path[2] in ("provider", "default_channel"):
-        return True
-    if (
-        n == 5
-        and key_path[0] == "agents"
-        and key_path[2] == "model_connections"
-        and key_path[4] == "models"
-    ):
-        return True
-    return (
-        n == 6
-        and key_path[0] == "agents"
-        and key_path[2] == "model_connections"
-        and key_path[4] == "provider_config_overrides"
-        and key_path[5] == "api_key_env"
+def _validate_scalar_string(value: object) -> None:
+    if not _valid_string(value):
+        raise ValueError("value must be a non-empty string")
+
+
+def _validate_models(value: object) -> None:
+    if not isinstance(value, list) or not value or not all(_valid_string(v) for v in value):
+        raise ValueError("models must be a non-empty list of non-empty strings")
+
+
+def _validate_api_key_env(value: object) -> None:
+    if not _valid_string(value) or not ENV_VAR_NAME_PATTERN.match(value):
+        raise ValueError("api_key_env must be a valid environment variable name")
+
+
+# Mirrors the allowlist in SOT.md §6: path pattern ("*" = any existing id) -> value validator.
+_ALLOWED_KEY_PATTERNS: dict[tuple[str, ...], Callable[[object], None]] = {
+    ("agents", "*", "provider"): _validate_scalar_string,
+    ("agents", "*", "default_channel"): _validate_scalar_string,
+    ("agents", "*", "model_connections", "*", "models"): _validate_models,
+    (
+        "agents",
+        "*",
+        "model_connections",
+        "*",
+        "provider_config_overrides",
+        "api_key_env",
+    ): _validate_api_key_env,
+}
+
+
+def _pattern_matches(pattern: tuple[str, ...], key_path: list[str]) -> bool:
+    return len(pattern) == len(key_path) and all(
+        p == "*" or p == k for p, k in zip(pattern, key_path, strict=True)
     )
 
 
-def _validate_value(last_key: str, value: object) -> None:
-    if last_key in ("provider", "default_channel"):
-        if not _valid_string(value):
-            raise ValueError(f"{last_key} must be a non-empty string")
-    elif last_key == "models":
-        if not isinstance(value, list) or not value or not all(_valid_string(v) for v in value):
-            raise ValueError("models must be a non-empty list of non-empty strings")
-    elif last_key == "api_key_env":
-        if not _valid_string(value) or not ENV_VAR_NAME_PATTERN.match(value):
-            raise ValueError("api_key_env must be a valid environment variable name")
+def _find_validator(key_path: list[str]) -> Callable[[object], None] | None:
+    for pattern, validator in _ALLOWED_KEY_PATTERNS.items():
+        if _pattern_matches(pattern, key_path):
+            return validator
+    return None
 
 
 def apply_fix(config: dict, key_path: list[str], value: object) -> dict:
     """Return a copy of config with the one allowlisted key at key_path set to value."""
-    if not _matches_allowlist(key_path):
+    validator = _find_validator(key_path)
+    if validator is None:
         raise ValueError("key path is not in the editable allowlist")
-    _validate_value(key_path[-1], value)
+    validator(value)
 
     new_config = json.loads(json.dumps(config))
     node = new_config
