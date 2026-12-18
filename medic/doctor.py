@@ -81,11 +81,7 @@ def doctor_tools(target_home: Path) -> list[Callable[..., str]]:
 
     @tool(min_scope="READ_ONLY", idempotent=True)
     def run_doctor(check_turn: bool = False) -> str:
-        """Return a JSON summary of the target config's doctor check: status, counts, non-ok checks.
-
-        Set check_turn=True to also send one real model request through the target config;
-        this is the only way to catch a wrong model name, but it is slower and costs a call.
-        """
+        """Doctor summary; check_turn=true sends one real request, catching a wrong model name."""
         argv = [sys.executable, "-m", "openminion", "doctor", "--json"]
         if check_turn:
             argv.append("--check-turn")
