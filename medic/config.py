@@ -4,6 +4,7 @@ import contextlib
 import json
 import os
 import re
+import stat
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
@@ -156,7 +157,7 @@ def _atomic_write(path: Path, content: str, mode: int) -> None:
 
 def _write_config(config_path: Path, new_config: dict) -> None:
     old_content = config_path.read_text(encoding="utf-8")
-    mode = config_path.stat().st_mode
+    mode = stat.S_IMODE(config_path.stat().st_mode)
     _atomic_write(config_path.with_name(config_path.name + ".bak"), old_content, mode)
     _atomic_write(config_path, json.dumps(new_config, indent=2), mode)
 
