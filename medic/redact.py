@@ -3,6 +3,8 @@
 import re
 from pathlib import Path
 
+JSONValue = dict[str, "JSONValue"] | list["JSONValue"] | str | int | float | bool | None
+
 _SECRET_KEY_PATTERN = re.compile(r"api_key|token|secret|password|authorization", re.IGNORECASE)
 _CREDENTIAL_TOKEN_PATTERN = re.compile(r"\b(?:gsk_|sk-|sk_)[A-Za-z0-9_\-]{8,}")
 _BEARER_TOKEN_PATTERN = re.compile(r"Bearer\s+\S+")
@@ -22,10 +24,10 @@ def _redact_string(value: str) -> str:
     return value
 
 
-def redact(value):
+def redact(value: JSONValue) -> JSONValue:
     """Return a deep copy of value with secret-like dict values and credential strings replaced."""
     if isinstance(value, dict):
-        result = {}
+        result: dict[str, JSONValue] = {}
         for key, item in value.items():
             if isinstance(key, str) and _is_secret_key(key) and item != "":
                 result[key] = _REDACTED
