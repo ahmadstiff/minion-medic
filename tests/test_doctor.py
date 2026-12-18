@@ -5,7 +5,14 @@ from pathlib import Path
 
 import pytest
 
-from medic.doctor import MAX_ISSUES, MAX_STRING_LENGTH, run_doctor, summarize_doctor
+from medic.doctor import (
+    CHECK_TURN_TIMEOUT_SECONDS,
+    DOCTOR_TIMEOUT_SECONDS,
+    MAX_ISSUES,
+    MAX_STRING_LENGTH,
+    doctor_tools,
+    summarize_doctor,
+)
 
 
 def _check(id_, status, severity="warning", summary="summary text", **extra):
@@ -149,7 +156,7 @@ def test_summarize_doctor_caps_number_of_issues():
     assert len(result["issues"]) == MAX_ISSUES
 
 
-# run_doctor
+# doctor_tools / run_doctor
 
 
 class _FakeCompletedProcess:
@@ -159,7 +166,12 @@ class _FakeCompletedProcess:
         self.returncode = returncode
 
 
-def test_run_doctor_returns_summary_json(monkeypatch):
+def _run_doctor(target_home):
+    (run_doctor,) = doctor_tools(target_home)
+    return run_doctor
+
+
+def test_run_doctor_returns_summary_json(monkeypatch, tmp_path):
     report = _report([_check("a", "fail"), _check("b", "ok")])
     captured = {}
 
@@ -170,16 +182,53 @@ def test_run_doctor_returns_summary_json(monkeypatch):
 
     monkeypatch.setattr(subprocess, "run", fake_run)
 
-    result = json.loads(run_doctor())
+    result = json.loads(_run_doctor(tmp_path)())
 
     assert result == summarize_doctor(report)
     assert captured["argv"] == [sys.executable, "-m", "openminion", "doctor", "--json"]
     assert "shell" not in captured["kwargs"]
-    assert captured["kwargs"]["timeout"] > 0
+    assert captured["kwargs"]["timeout"] == DOCTOR_TIMEOUT_SECONDS
     assert captured["kwargs"]["check"] is False
 
 
-def test_run_doctor_tolerates_non_zero_exit_code_with_valid_json(monkeypatch):
+def test_run_doctor_sets_target_home_env_and_preserves_rest_of_environment(monkeypatch, tmp_path):
+    monkeypatch.setenv("GROQ_API_KEY", "real-value")
+    captured = {}
+
+    def fake_run(argv, **kwargs):
+        captured["env"] = kwargs["env"]
+        return _FakeCompletedProcess(stdout=json.dumps(_report([])))
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    _run_doctor(tmp_path)()
+
+    assert captured["env"]["OPENMINION_HOME"] == str(tmp_path)
+    assert captured["env"]["OPENMINION_DATA_ROOT"] == str(tmp_path / ".openminion")
+    assert captured["env"]["GROQ_API_KEY"] == "real-value"
+
+
+def test_run_doctor_appends_check_turn_flag_only_when_asked(monkeypatch, tmp_path):
+    captured = {}
+
+    def fake_run(argv, **kwargs):
+        captured["argv"] = argv
+        captured["timeout"] = kwargs["timeout"]
+        return _FakeCompletedProcess(stdout=json.dumps(_report([])))
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    run_doctor = _run_doctor(tmp_path)
+
+    run_doctor()
+    assert "--check-turn" not in captured["argv"]
+    assert captured["timeout"] == DOCTOR_TIMEOUT_SECONDS
+
+    run_doctor(check_turn=True)
+    assert captured["argv"][-1] == "--check-turn"
+    assert captured["timeout"] == CHECK_TURN_TIMEOUT_SECONDS
+
+
+def test_run_doctor_tolerates_non_zero_exit_code_with_valid_json(monkeypatch, tmp_path):
     report = _report([_check("a", "fail")])
 
     def fake_run(*_args, **_kwargs):
@@ -187,21 +236,21 @@ def test_run_doctor_tolerates_non_zero_exit_code_with_valid_json(monkeypatch):
 
     monkeypatch.setattr(subprocess, "run", fake_run)
 
-    result = json.loads(run_doctor())
+    result = json.loads(_run_doctor(tmp_path)())
 
     assert result["issues"][0]["id"] == "a"
 
 
-def test_run_doctor_raises_on_invalid_json_stdout(monkeypatch):
+def test_run_doctor_raises_on_invalid_json_stdout(monkeypatch, tmp_path):
     monkeypatch.setattr(
         subprocess, "run", lambda *a, **k: _FakeCompletedProcess(stdout="not json", stderr="boom")
     )
 
     with pytest.raises(RuntimeError, match="invalid JSON"):
-        run_doctor()
+        _run_doctor(tmp_path)()
 
 
-def test_run_doctor_redacts_credential_from_stderr_in_error_message(monkeypatch):
+def test_run_doctor_redacts_credential_from_stderr_in_error_message(monkeypatch, tmp_path):
     monkeypatch.setattr(
         subprocess,
         "run",
@@ -209,12 +258,12 @@ def test_run_doctor_redacts_credential_from_stderr_in_error_message(monkeypatch)
     )
 
     with pytest.raises(RuntimeError) as exc_info:
-        run_doctor()
+        _run_doctor(tmp_path)()
 
     assert "gsk_realsecret" not in str(exc_info.value)
 
 
-def test_run_doctor_redacts_home_path_and_credential_from_summary(monkeypatch):
+def test_run_doctor_redacts_home_path_and_credential_from_summary(monkeypatch, tmp_path):
     report = _report(
         [_check("a", "fail", summary=f"config at {Path.home()}/.openminion, key gsk_realsecret")]
     )
@@ -222,17 +271,17 @@ def test_run_doctor_redacts_home_path_and_credential_from_summary(monkeypatch):
         subprocess, "run", lambda *a, **k: _FakeCompletedProcess(stdout=json.dumps(report))
     )
 
-    result = run_doctor()
+    result = _run_doctor(tmp_path)()
 
     assert str(Path.home()) not in result
     assert "gsk_realsecret" not in result
 
 
-def test_run_doctor_raises_on_timeout(monkeypatch):
+def test_run_doctor_raises_on_timeout(monkeypatch, tmp_path):
     def fake_run(argv, **kwargs):
         raise subprocess.TimeoutExpired(cmd=argv, timeout=kwargs["timeout"])
 
     monkeypatch.setattr(subprocess, "run", fake_run)
 
     with pytest.raises(RuntimeError, match="timed out"):
-        run_doctor()
+        _run_doctor(tmp_path)()
