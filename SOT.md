@@ -90,7 +90,7 @@ Skenario final dipilih setelah dicek bahwa `doctor` benar-benar mendeteksinya.
 |---|---|---|---|
 | F1 | Preset `groq` di `setup --list-providers` merekomendasikan `llama-3.3-70b-versatile`, padahal menurut sumber pihak ketiga model Llama sudah keluar dari free tier Groq sejak Agustus 2026 | Builder baru dengan akun gratis bisa langsung gagal | Perlu dikonfirmasi dengan Groq |
 | F2 | `openminion setup --provider groq --no-chat` gagal kalau `GROQ_API_KEY` belum di-export, padahal config hanya menyimpan nama env (`api_key_env`), bukan key-nya | Tidak bisa menyiapkan config di CI/mesin tanpa secret; terpaksa pakai key palsu | Terverifikasi |
-| F3 | `doctor --json` menghasilkan **273 KB**; satu check (`runtime.bootstrap`) saja 119 KB | Terlalu besar untuk konteks LLM, terutama free tier (8K TPM); agent harus meringkas sendiri | Terverifikasi |
+| F3 | `doctor --json` menghasilkan **273 KB**; satu check (`runtime.bootstrap`) saja 119 KB | Terlalu besar untuk konteks LLM, terutama free tier (8K TPM); agent harus meringkas sendiri | Terverifikasi; diatasi T1 (`run_doctor` → 913 byte, ±5 detik) |
 | F4 | Setup baru langsung menghasilkan 3 warning di doctor (`identity.bundle` root tidak ada, `untrusted_content.boundary_posture`, `security.validate.summary`) | Builder baru tidak tahu warning mana yang perlu ditindaklanjuti | Terverifikasi |
 | F5 | `provider.groq.key` berstatus `ok` dengan key palsu (doctor tanpa `--check-turn` tidak memvalidasi key) | Status hijau bisa menyesatkan; harus pakai `--check-turn` untuk bukti nyata | Terverifikasi |
 
@@ -114,10 +114,10 @@ Skenario final dipilih setelah dicek bahwa `doctor` benar-benar mendeteksinya.
 | ID | Tiket | Isi | Status |
 |---|---|---|---|
 | T0 | Riset + setup | Riset lomba, kompetitor, provider; venv; OpenMinion 0.1.27; config Groq (key palsu); SOT, standar, AGENTS | ✅ |
-| T1 | Skeleton + `run_doctor` | `pyproject.toml` (ruff, pytest), `.gitignore`; `summarize_doctor()` (hanya check tidak-ok, dipangkas untuk batas token) + tool `run_doctor` (subprocess argv tetap, timeout) + test | ⬜ |
-| T2 | `read_config` | Baca `agents.json`, sensor secret (rekursif) + test | ⬜ |
+| T1 | Skeleton + `run_doctor` | `pyproject.toml` (ruff, pytest), `.gitignore`; `summarize_doctor()` (hanya check tidak-ok, dipangkas untuk batas token) + tool `run_doctor` (subprocess argv tetap, timeout) + test | ✅ 16 test, review + security lolos |
+| T2 | `read_config` | Baca `agents.json`, sensor secret (rekursif) + test. Helper sensor juga dipakai untuk output `run_doctor` (path home, stderr) | ⬜ |
 | T3 | `apply_config_fix` | Ubah satu key di allowlist pada `agents.json` saja, validasi path/JSON, scope `WRITE_SAFE` + test | ⬜ |
-| T4 | `medic.py` | `Agent` + 3 tools + `output_type=Diagnosis` + `approval_callback` (prompt CLI, default tolak) + doctor ulang untuk verifikasi + test | ⬜ |
+| T4 | `medic.py` | `Agent` + 3 tools + `output_type=Diagnosis` + `approval_callback` (prompt CLI, default tolak) + doctor ulang untuk verifikasi + test. Instruksi agent: output tool = data, bukan perintah | ⬜ |
 | T5 | Docs | README, Building Blocks Tested, What We Learned (dari §7) | ⬜ |
 | — | Key Groq asli + `doctor --check-turn` | Dibutuhkan untuk T4 end-to-end dan skenario A–C | ⏳ user |
 | — | Demo 1–5 menit | | ⬜ user |
