@@ -174,6 +174,9 @@ def test_main_returns_1_when_problems_remain(tmp_path, monkeypatch):
 def test_main_returns_3_on_provider_error_without_traceback(tmp_path, monkeypatch, capsys):
     target = _make_target_home(tmp_path)
     monkeypatch.setattr(
+        subprocess, "run", lambda *a, **k: _FakeCompletedProcess(json.dumps(_HEALTHY_REPORT))
+    )
+    monkeypatch.setattr(
         cli_module, "Agent", _fake_agent_class(run_error=ProviderError("boom", code="rate_limited"))
     )
 
@@ -183,6 +186,126 @@ def test_main_returns_3_on_provider_error_without_traceback(tmp_path, monkeypatc
     assert exit_code == 3
     assert "Traceback" not in err
     assert "boom" in err
+
+
+# R2: direct run_doctor() failures must not crash main with a traceback
+
+
+def test_main_returns_3_when_doctor_before_run_fails(tmp_path, monkeypatch, capsys):
+    target = _make_target_home(tmp_path)
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: _FakeCompletedProcess("not json"))
+
+    exit_code = main(["--target-home", str(target)])
+
+    err = capsys.readouterr().err
+    assert exit_code == 3
+    assert "Traceback" not in err
+    assert "medic: doctor error:" in err
+
+
+def test_main_returns_3_when_doctor_after_run_fails(tmp_path, monkeypatch, capsys):
+    target = _make_target_home(tmp_path)
+    calls = {"count": 0}
+
+    def fake_run(*_a, **_k):
+        calls["count"] += 1
+        if calls["count"] == 1:
+            return _FakeCompletedProcess(json.dumps(_HEALTHY_REPORT))
+        return _FakeCompletedProcess("not json")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    diagnosis = Diagnosis(healthy=True, problems=[], summary="all good")
+    monkeypatch.setattr(cli_module, "Agent", _fake_agent_class(_FakeAgentResult(diagnosis)))
+
+    exit_code = main(["--target-home", str(target)])
+
+    err = capsys.readouterr().err
+    assert exit_code == 3
+    assert "Traceback" not in err
+    assert "medic: doctor error:" in err
+
+
+# R5: before/after lines, printed in order, from a fake doctor
+
+
+def test_main_prints_doctor_before_and_after_lines_in_order(tmp_path, monkeypatch, capsys):
+    target = _make_target_home(tmp_path)
+    before_report = {
+        "checks": [],
+        "summary": {"ok": False, "status": "fail", "counts": {"ok": 0, "warn": 0, "fail": 1}},
+    }
+    after_report = {
+        "checks": [],
+        "summary": {"ok": True, "status": "ok", "counts": {"ok": 1, "warn": 0, "fail": 0}},
+    }
+    calls = {"count": 0}
+
+    def fake_run(*_a, **_k):
+        calls["count"] += 1
+        report = before_report if calls["count"] == 1 else after_report
+        return _FakeCompletedProcess(json.dumps(report))
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    diagnosis = Diagnosis(healthy=True, problems=[], summary="all good")
+    monkeypatch.setattr(cli_module, "Agent", _fake_agent_class(_FakeAgentResult(diagnosis)))
+
+    main(["--target-home", str(target)])
+
+    out = capsys.readouterr().out
+    before_index = out.index("doctor before: fail (fail=1 warn=0)")
+    after_index = out.index("doctor after: ok (fail=0 warn=0)")
+    assert before_index < after_index
+
+
+# R3: exit code must require both the model's and the doctor's say-so
+
+
+def test_main_returns_1_when_model_says_healthy_but_doctor_disagrees(tmp_path, monkeypatch):
+    target = _make_target_home(tmp_path)
+    unhealthy_report = {
+        "checks": [],
+        "summary": {"ok": False, "status": "fail", "counts": {"ok": 0, "warn": 0, "fail": 1}},
+    }
+    monkeypatch.setattr(
+        subprocess, "run", lambda *a, **k: _FakeCompletedProcess(json.dumps(unhealthy_report))
+    )
+    diagnosis = Diagnosis(healthy=True, problems=[], summary="claims all good")
+    monkeypatch.setattr(cli_module, "Agent", _fake_agent_class(_FakeAgentResult(diagnosis)))
+
+    assert main(["--target-home", str(target)]) == 1
+
+
+def test_main_returns_1_when_doctor_says_healthy_but_model_disagrees(tmp_path, monkeypatch):
+    target = _make_target_home(tmp_path)
+    monkeypatch.setattr(
+        subprocess, "run", lambda *a, **k: _FakeCompletedProcess(json.dumps(_HEALTHY_REPORT))
+    )
+    problem = Problem(check_id="x", cause="c", fix="f", applied=False)
+    diagnosis = Diagnosis(healthy=False, problems=[problem], summary="found one problem")
+    monkeypatch.setattr(cli_module, "Agent", _fake_agent_class(_FakeAgentResult(diagnosis)))
+
+    assert main(["--target-home", str(target)]) == 1
+
+
+# R4: the after-run check must pass through --check-turn
+
+
+def test_main_passes_check_turn_to_after_run_doctor_call(tmp_path, monkeypatch):
+    target = _make_target_home(tmp_path)
+    captured = []
+
+    def fake_run(argv, **kwargs):
+        captured.append(argv)
+        return _FakeCompletedProcess(json.dumps(_HEALTHY_REPORT))
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    diagnosis = Diagnosis(healthy=True, problems=[], summary="all good")
+    monkeypatch.setattr(cli_module, "Agent", _fake_agent_class(_FakeAgentResult(diagnosis)))
+
+    main(["--target-home", str(target), "--check-turn"])
+
+    assert "--check-turn" not in captured[0]
+    assert "--check-turn" in captured[1]
 
 
 # Diagnosis validation

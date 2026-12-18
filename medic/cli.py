@@ -91,6 +91,19 @@ def _print_diagnosis(diagnosis: Diagnosis, output: TextIO) -> None:
         )
 
 
+def _report_doctor(label: str, run_doctor: Callable[..., str], *, check_turn: bool) -> dict | None:
+    """Run run_doctor, print its `doctor <label>: ...` line, or print+return None on failure."""
+    try:
+        report = json.loads(run_doctor(check_turn=check_turn))
+    except RuntimeError as exc:
+        print(f"medic: doctor error: {redact(str(exc))}", file=sys.stderr)
+        return None
+    status = report["summary"]["status"]
+    counts = report["summary"]["counts"] or {}
+    print(f"doctor {label}: {status} (fail={counts.get('fail', 0)} warn={counts.get('warn', 0)})")
+    return report
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="minion-medic")
     parser.add_argument("--target-home", required=True, type=Path)
@@ -106,6 +119,9 @@ def main(argv: list[str] | None = None) -> int:
 
     (run_doctor,) = doctor_tools(args.target_home)
     tools = [run_doctor, *config_tools(target_config)]
+
+    if _report_doctor("before", run_doctor, check_turn=False) is None:
+        return 3
 
     message = "Diagnose the target OpenMinion config, explain each problem, and fix what you can."
     if args.check_turn:
@@ -123,12 +139,11 @@ def main(argv: list[str] | None = None) -> int:
     diagnosis = result.output
     _print_diagnosis(diagnosis, sys.stdout)
 
-    after = json.loads(run_doctor())
-    status = after["summary"]["status"]
-    counts = after["summary"]["counts"] or {}
-    print(f"doctor: {status} (fail={counts.get('fail', 0)} warn={counts.get('warn', 0)})")
+    after = _report_doctor("after", run_doctor, check_turn=args.check_turn)
+    if after is None:
+        return 3
 
-    return 0 if diagnosis.healthy else 1
+    return 0 if diagnosis.healthy and after["summary"]["ok"] else 1
 
 
 if __name__ == "__main__":
