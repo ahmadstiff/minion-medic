@@ -4,6 +4,9 @@ version = "0.1.0"
 requires-python = ">=3.11"
 dependencies = ["openminion==0.1.27"]
 
+[project.scripts]
+minion-medic = "medic.cli:main"
+
 [project.optional-dependencies]
 dev = ["pytest==9.2.0", "ruff==0.17.8"]
 
