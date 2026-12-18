@@ -45,9 +45,11 @@ def config_tools(config_path: Path) -> list[Callable[[], str]]:
         if config_path.is_symlink():
             raise ValueError("config path must not be a symlink")
         try:
-            raw = config_path.read_text()
+            raw = config_path.read_text(encoding="utf-8")
         except FileNotFoundError as exc:
             raise ValueError("config file not found") from exc
+        except UnicodeDecodeError as exc:
+            raise ValueError("config file is not valid UTF-8") from exc
         except OSError as exc:
             raise ValueError("config file is not readable") from exc
         try:

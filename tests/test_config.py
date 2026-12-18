@@ -136,6 +136,16 @@ def test_read_config_raises_on_invalid_json(tmp_path):
         read_config()
 
 
+def test_read_config_raises_on_non_utf8_file(tmp_path):
+    config_path = tmp_path / "agents.json"
+    config_path.write_bytes(b"\xff\xfe\x00secret bytes")
+    (read_config,) = config_tools(config_path)
+
+    with pytest.raises(ValueError, match="UTF-8") as exc_info:
+        read_config()
+    assert "secret bytes" not in str(exc_info.value)
+
+
 def test_read_config_raises_on_empty_file(tmp_path):
     config_path = tmp_path / "agents.json"
     config_path.write_text("")
