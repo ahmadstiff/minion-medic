@@ -65,7 +65,8 @@ Alur:
 - **`@tool`:** `name, description, min_scope, dangerous, idempotent, tags, capabilities`. Scope yang dipakai di paket: `READ_ONLY`, `WRITE_SAFE`, `POWER_USER`.
 - **Policy default** setelah setup: `default_action: require_confirm`, `allow_read_only_without_prompt: true` → tool `READ_ONLY` jalan tanpa prompt, tool tulis minta konfirmasi.
 - **`doctor --json`:** stdout berisi JSON `{checks: [...26], summary: {ok, status, counts, provider, agent, default_channel}}`. Setiap check punya `id, status, severity, message, summary, remediation?, recommended_actions?, details?`. Log INFO keluar di stderr.
-- **Belum diverifikasi:** apakah tool kustom `WRITE_SAFE` benar-benar memicu `approval_callback`. Uji ini pertama kali saat coding.
+- **Lokasi config:** `$OPENMINION_DATA_ROOT/agents.json` (terverifikasi dari pesan error `config file not found`). Default tanpa env: `~/.openminion/agents.json`. minion-medic menerima path config dari aplikasi; tool tidak pernah menerima path dari model.
+- **Belum diverifikasi:** apakah tool kustom `WRITE_SAFE` benar-benar memicu `approval_callback`. Uji ini pertama kali saat T4 dengan model asli.
 
 ## 5. Provider model
 
@@ -78,11 +79,20 @@ Alur:
 
 | # | Kerusakan | Hasil yang diharapkan |
 |---|---|---|
-| A | `api_key_env` menunjuk env var yang tidak ada | Diagnosis: kredensial hilang → usul nama env yang benar |
-| B | Nama model salah/tidak tersedia | Diagnosis: model tidak valid → usul model yang benar |
-| C | `default_channel` tidak ada di channel yang aktif | Diagnosis: channel tidak cocok → usul channel valid |
+| A | `api_key_env` salah ketik (`GROQ_KEY_TYPO`) | Doctor **tidak** mendeteksi kalau `GROQ_API_KEY` ada (lihat F6); `read_config` menandai env var yang tidak di-set → usul nama env yang benar |
+| B | Nama model salah (`llama-9-nonexistent`) | Doctor tanpa `--check-turn` **tidak** mendeteksi (F7); butuh key asli + `--check-turn` |
+| C | `default_channel: "telegram"` | ✅ Terdeteksi: warn `channels.default_in_enabled` → usul `console` |
+| D | `provider: "grok"` (salah ketik) | ✅ Terdeteksi: fail `provider.supported` + `runtime.bootstrap` → usul `groq` |
 
-Skenario final dipilih setelah dicek bahwa `doctor` benar-benar mendeteksinya.
+Demo utama: **D** lalu **C** (terdeteksi doctor, bisa diperbaiki, bisa diulang). A dan B jadi nilai tambah: agent melihat masalah yang tidak dilihat doctor.
+
+**Key yang boleh diubah `apply_config_fix` (allowlist), `<id>` = nama agent/koneksi apa pun:**
+- `agents.<id>.provider` (string)
+- `agents.<id>.default_channel` (string)
+- `agents.<id>.model_connections.<id>.models` (list string)
+- `agents.<id>.model_connections.<id>.provider_config_overrides.api_key_env` (string, nama env var)
+
+`api_key` dan key secret lain tidak pernah bisa diubah.
 
 ## 7. Log temuan (bahan "Building Blocks Tested" & "What We Learned")
 
@@ -93,6 +103,8 @@ Skenario final dipilih setelah dicek bahwa `doctor` benar-benar mendeteksinya.
 | F3 | `doctor --json` menghasilkan **273 KB**; satu check (`runtime.bootstrap`) saja 119 KB | Terlalu besar untuk konteks LLM, terutama free tier (8K TPM); agent harus meringkas sendiri | Terverifikasi; diatasi T1 (`run_doctor` → 913 byte, ±5 detik) |
 | F4 | Setup baru langsung menghasilkan 3 warning di doctor (`identity.bundle` root tidak ada, `untrusted_content.boundary_posture`, `security.validate.summary`) | Builder baru tidak tahu warning mana yang perlu ditindaklanjuti | Terverifikasi |
 | F5 | `provider.groq.key` berstatus `ok` dengan key palsu (doctor tanpa `--check-turn` tidak memvalidasi key) | Status hijau bisa menyesatkan; harus pakai `--check-turn` untuk bukti nyata | Terverifikasi |
+| F6 | Check `provider.groq.key` mengabaikan `model_connections.*.provider_config_overrides.api_key_env`: hanya membaca `GROQ_API_KEY`. Dengan `api_key_env: GROQ_KEY_TYPO` + `GROQ_API_KEY` ada → `ok`; dengan `GROQ_KEY_TYPO` di-set + `GROQ_API_KEY` tidak ada → `fail` "API key is missing" | Doctor bisa hijau untuk config yang salah, dan merah untuk config yang benar. Kandidat laporan bug (bonus) | Terverifikasi di 0.1.27; perilaku runtime saat turn asli belum dicek |
+| F7 | Nama model yang tidak ada (`llama-9-nonexistent`) lolos doctor tanpa `--check-turn` | Salah ketik model baru ketahuan saat run pertama | Terverifikasi |
 
 ## 8. Aturan kerja
 
