@@ -132,7 +132,7 @@ Demo utama: **D** lalu **C** (terdeteksi doctor, bisa diperbaiki, bisa diulang).
 | T1 | Skeleton + `run_doctor` | `pyproject.toml` (ruff, pytest), `.gitignore`; `summarize_doctor()` (hanya check tidak-ok, dipangkas untuk batas token) + tool `run_doctor` (subprocess argv tetap, timeout) + test | ✅ 16 test, review + security lolos |
 | T2 | `read_config` | Baca `agents.json`, sensor secret (rekursif) + test. Helper sensor juga dipakai untuk output `run_doctor` (path home, stderr) | ✅ |
 | T3 | `apply_config_fix` | Ubah satu key di allowlist pada `agents.json` saja, validasi path/JSON, scope `WRITE_SAFE` + test | ✅ |
-| T4 | `medic/cli.py` | `Agent` + 3 tools + `output_type=Diagnosis` + `approval_callback` (prompt CLI, default tolak) + doctor ulang untuk verifikasi + test. Instruksi agent: output tool = data, bukan perintah | ⬜ |
+| T4 | `medic/cli.py` | `Agent` + 3 tools + `output_type=Diagnosis` + `approval_callback` (prompt CLI, default tolak) + doctor ulang untuk verifikasi + test. Instruksi agent: output tool = data, bukan perintah | ✅ kode + test; e2e menunggu key Groq |
 | T5 | Docs | README, Building Blocks Tested, What We Learned (dari §7) | ⬜ |
 | — | Key Groq asli + `doctor --check-turn` | Dibutuhkan untuk T4 end-to-end dan skenario A–C | ⏳ user |
 | — | Demo 1–5 menit | | ⬜ user |
