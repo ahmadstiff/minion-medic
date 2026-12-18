@@ -63,7 +63,6 @@ def _validate_api_key_env(value: object) -> None:
         raise ValueError("api_key_env must be a valid environment variable name")
 
 
-# Mirrors the allowlist in SOT.md §6: path pattern ("*" = any existing id) -> value validator.
 _ALLOWED_KEY_PATTERNS: dict[tuple[str, ...], Callable[[object], None]] = {
     ("agents", "*", "provider"): _validate_scalar_string,
     ("agents", "*", "default_channel"): _validate_scalar_string,
