@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
@@ -93,28 +94,70 @@ def apply_fix(config: dict, key_path: list[str], value: object) -> dict:
     return new_config
 
 
-def config_tools(config_path: Path) -> list[Callable[[], str]]:
+def _load_config(config_path: Path) -> dict:
+    if config_path.is_symlink():
+        raise ValueError("config path must not be a symlink")
+    try:
+        raw = config_path.read_text(encoding="utf-8")
+    except FileNotFoundError as exc:
+        raise ValueError("config file not found") from exc
+    except UnicodeDecodeError as exc:
+        raise ValueError("config file is not valid UTF-8") from exc
+    except OSError as exc:
+        raise ValueError("config file is not readable") from exc
+    try:
+        config = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ValueError("config file is not valid JSON") from exc
+    if not isinstance(config, dict):
+        raise ValueError("config file must contain a JSON object")
+    return config
+
+
+def _get_path(config: dict, key_path: list[str]):
+    node = config
+    for segment in key_path:
+        if not isinstance(node, dict) or segment not in node:
+            return None
+        node = node[segment]
+    return node
+
+
+def _write_config(config_path: Path, new_config: dict) -> None:
+    old_content = config_path.read_text(encoding="utf-8")
+    mode = config_path.stat().st_mode
+    config_path.with_name(config_path.name + ".bak").write_text(old_content, encoding="utf-8")
+
+    fd, tmp_name = tempfile.mkstemp(dir=config_path.parent, prefix=config_path.name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as tmp_file:
+            tmp_file.write(json.dumps(new_config, indent=2))
+        os.chmod(tmp_name, mode)
+        os.replace(tmp_name, config_path)
+    except BaseException:
+        os.unlink(tmp_name)
+        raise
+
+
+def config_tools(config_path: Path) -> list[Callable[..., str]]:
     """Return the tools that operate on config_path, bound so the model never chooses a path."""
 
     @tool(min_scope="READ_ONLY", idempotent=True)
     def read_config() -> str:
         """Return the config with secrets redacted and which env vars it references are set."""
-        if config_path.is_symlink():
-            raise ValueError("config path must not be a symlink")
-        try:
-            raw = config_path.read_text(encoding="utf-8")
-        except FileNotFoundError as exc:
-            raise ValueError("config file not found") from exc
-        except UnicodeDecodeError as exc:
-            raise ValueError("config file is not valid UTF-8") from exc
-        except OSError as exc:
-            raise ValueError("config file is not readable") from exc
-        try:
-            config = json.loads(raw)
-        except json.JSONDecodeError as exc:
-            raise ValueError("config file is not valid JSON") from exc
-        if not isinstance(config, dict):
-            raise ValueError("config file must contain a JSON object")
+        config = _load_config(config_path)
         return json.dumps({"config": redact(config), "env_vars_set": env_var_status(config)})
 
-    return [read_config]
+    @tool(min_scope="WRITE_SAFE")
+    def apply_config_fix(key_path: list[str], value: str | list[str]) -> str:
+        """Set one allowed agents.json key: an agent's provider or default_channel, a model
+        connection's models list, or its provider_config_overrides.api_key_env."""
+        config = _load_config(config_path)
+        old_value = _get_path(config, key_path)
+        new_config = apply_fix(config, key_path, value)
+        _write_config(config_path, new_config)
+        return json.dumps(
+            {"changed": ".".join(key_path), "old": redact(old_value), "new": redact(value)}
+        )
+
+    return [read_config, apply_config_fix]
