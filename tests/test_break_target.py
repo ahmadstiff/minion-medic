@@ -134,3 +134,13 @@ def test_main_rejects_unknown_scenario_via_argparse(tmp_path):
         main(["--from", str(source), "--to", str(target_home), "--scenario", "nonsense"])
 
     assert excinfo.value.code == 2
+
+
+def test_main_reports_config_without_agents(tmp_path, capsys):
+    source = tmp_path / "agents.json"
+    source.write_text(json.dumps({"agents": {}}), encoding="utf-8")
+
+    exit_code = main(["--from", str(source), "--to", str(tmp_path / "t"), "--scenario", "provider"])
+
+    assert exit_code == 2
+    assert "no agents" in capsys.readouterr().err

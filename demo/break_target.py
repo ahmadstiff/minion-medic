@@ -63,7 +63,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"break_target: {args.source} is not valid JSON: {exc}", file=sys.stderr)
         return 2
 
-    broken = break_config(config, args.scenario)
+    try:
+        broken = break_config(config, args.scenario)
+    except ValueError as exc:
+        print(f"break_target: {exc}", file=sys.stderr)
+        return 2
 
     target_config.parent.mkdir(parents=True, exist_ok=True)
     target_config.write_text(json.dumps(broken, indent=2), encoding="utf-8")
