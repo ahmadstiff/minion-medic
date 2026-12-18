@@ -2,12 +2,16 @@
 
 import json
 import os
+import re
 from collections.abc import Callable
 from pathlib import Path
 
 from openminion import tool
 
 from medic.redact import ENV_VAR_NAME_PATTERN, redact
+
+_MAX_STRING_LENGTH = 200
+_CONTROL_CHAR_PATTERN = re.compile(r"[\x00-\x1f\x7f]")
 
 
 def _walk_env_keys(value, result: dict[str, bool]) -> None:
@@ -31,6 +35,62 @@ def env_var_status(config: dict) -> dict[str, bool]:
     result: dict[str, bool] = {}
     _walk_env_keys(config, result)
     return result
+
+
+def _valid_string(value: object) -> bool:
+    return (
+        isinstance(value, str)
+        and 0 < len(value) <= _MAX_STRING_LENGTH
+        and not _CONTROL_CHAR_PATTERN.search(value)
+    )
+
+
+def _matches_allowlist(key_path: list[str]) -> bool:
+    n = len(key_path)
+    if n == 3 and key_path[0] == "agents" and key_path[2] in ("provider", "default_channel"):
+        return True
+    if (
+        n == 5
+        and key_path[0] == "agents"
+        and key_path[2] == "model_connections"
+        and key_path[4] == "models"
+    ):
+        return True
+    return (
+        n == 6
+        and key_path[0] == "agents"
+        and key_path[2] == "model_connections"
+        and key_path[4] == "provider_config_overrides"
+        and key_path[5] == "api_key_env"
+    )
+
+
+def _validate_value(last_key: str, value: object) -> None:
+    if last_key in ("provider", "default_channel"):
+        if not _valid_string(value):
+            raise ValueError(f"{last_key} must be a non-empty string")
+    elif last_key == "models":
+        if not isinstance(value, list) or not value or not all(_valid_string(v) for v in value):
+            raise ValueError("models must be a non-empty list of non-empty strings")
+    elif last_key == "api_key_env":
+        if not _valid_string(value) or not ENV_VAR_NAME_PATTERN.match(value):
+            raise ValueError("api_key_env must be a valid environment variable name")
+
+
+def apply_fix(config: dict, key_path: list[str], value: object) -> dict:
+    """Return a copy of config with the one allowlisted key at key_path set to value."""
+    if not _matches_allowlist(key_path):
+        raise ValueError("key path is not in the editable allowlist")
+    _validate_value(key_path[-1], value)
+
+    new_config = json.loads(json.dumps(config))
+    node = new_config
+    for segment in key_path[:-1]:
+        if not isinstance(node, dict) or segment not in node or not isinstance(node[segment], dict):
+            raise ValueError("parent path does not exist in config")
+        node = node[segment]
+    node[key_path[-1]] = value
+    return new_config
 
 
 def config_tools(config_path: Path) -> list[Callable[[], str]]:

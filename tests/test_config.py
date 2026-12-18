@@ -3,7 +3,7 @@ import os
 
 import pytest
 
-from medic.config import config_tools, env_var_status
+from medic.config import apply_fix, config_tools, env_var_status
 
 # env_var_status
 
@@ -197,3 +197,171 @@ def test_read_config_raises_on_unreadable_file(tmp_path):
             read_config()
     finally:
         config_path.chmod(0o644)
+
+
+# apply_fix
+
+
+def _sample_config():
+    return {
+        "agents": {
+            "main": {
+                "provider": "grok",
+                "default_channel": "telegram",
+                "model_connections": {
+                    "groq": {
+                        "api_key": "literal-secret",
+                        "base_url": "https://api.groq.com",
+                        "models": ["old-model"],
+                        "provider_config_overrides": {"api_key_env": "GROQ_KEY_TYPO"},
+                    }
+                },
+            }
+        }
+    }
+
+
+def test_apply_fix_sets_provider():
+    result = apply_fix(_sample_config(), ["agents", "main", "provider"], "groq")
+
+    assert result["agents"]["main"]["provider"] == "groq"
+
+
+def test_apply_fix_sets_default_channel():
+    result = apply_fix(_sample_config(), ["agents", "main", "default_channel"], "console")
+
+    assert result["agents"]["main"]["default_channel"] == "console"
+
+
+def test_apply_fix_sets_models():
+    result = apply_fix(
+        _sample_config(), ["agents", "main", "model_connections", "groq", "models"], ["new-model"]
+    )
+
+    assert result["agents"]["main"]["model_connections"]["groq"]["models"] == ["new-model"]
+
+
+def test_apply_fix_sets_api_key_env():
+    path = [
+        "agents",
+        "main",
+        "model_connections",
+        "groq",
+        "provider_config_overrides",
+        "api_key_env",
+    ]
+
+    result = apply_fix(_sample_config(), path, "GROQ_API_KEY")
+
+    overrides = result["agents"]["main"]["model_connections"]["groq"]["provider_config_overrides"]
+    assert overrides["api_key_env"] == "GROQ_API_KEY"
+
+
+def test_apply_fix_does_not_mutate_input():
+    config = _sample_config()
+
+    apply_fix(config, ["agents", "main", "provider"], "groq")
+
+    assert config["agents"]["main"]["provider"] == "grok"
+
+
+def test_apply_fix_edge_sets_key_that_did_not_exist_yet():
+    config = {"agents": {"main": {"provider": "groq"}}}
+
+    result = apply_fix(config, ["agents", "main", "default_channel"], "console")
+
+    assert result["agents"]["main"]["default_channel"] == "console"
+
+
+def test_apply_fix_rejects_api_key():
+    with pytest.raises(ValueError, match="allowlist"):
+        apply_fix(_sample_config(), ["agents", "main", "model_connections", "groq", "api_key"], "x")
+
+
+def test_apply_fix_rejects_base_url():
+    with pytest.raises(ValueError, match="allowlist"):
+        apply_fix(
+            _sample_config(),
+            ["agents", "main", "model_connections", "groq", "base_url"],
+            "https://x",
+        )
+
+
+def test_apply_fix_rejects_top_level_key():
+    with pytest.raises(ValueError, match="allowlist"):
+        apply_fix(_sample_config(), ["provider"], "groq")
+
+
+def test_apply_fix_rejects_unknown_agent_id():
+    with pytest.raises(ValueError, match="does not exist"):
+        apply_fix(_sample_config(), ["agents", "ghost", "provider"], "groq")
+
+
+def test_apply_fix_rejects_unknown_connection_id():
+    with pytest.raises(ValueError, match="does not exist"):
+        apply_fix(
+            _sample_config(), ["agents", "main", "model_connections", "ghost", "models"], ["x"]
+        )
+
+
+def test_apply_fix_rejects_parent_that_is_not_a_dict():
+    config = {"agents": {"main": {"model_connections": "not-a-dict"}}}
+    with pytest.raises(ValueError, match="does not exist"):
+        apply_fix(config, ["agents", "main", "model_connections", "groq", "models"], ["x"])
+
+
+def test_apply_fix_rejects_wrong_type_for_provider():
+    with pytest.raises(ValueError):
+        apply_fix(_sample_config(), ["agents", "main", "provider"], ["groq"])
+
+
+def test_apply_fix_rejects_wrong_type_for_models():
+    with pytest.raises(ValueError):
+        apply_fix(
+            _sample_config(),
+            ["agents", "main", "model_connections", "groq", "models"],
+            "not-a-list",
+        )
+
+
+def test_apply_fix_rejects_invalid_env_var_name():
+    path = [
+        "agents",
+        "main",
+        "model_connections",
+        "groq",
+        "provider_config_overrides",
+        "api_key_env",
+    ]
+
+    with pytest.raises(ValueError, match="environment variable"):
+        apply_fix(_sample_config(), path, "not valid!")
+
+
+def test_apply_fix_rejects_too_long_string():
+    with pytest.raises(ValueError):
+        apply_fix(_sample_config(), ["agents", "main", "provider"], "x" * 201)
+
+
+def test_apply_fix_rejects_control_characters():
+    with pytest.raises(ValueError):
+        apply_fix(_sample_config(), ["agents", "main", "provider"], "groq\n")
+
+
+def test_apply_fix_rejects_empty_string_value():
+    with pytest.raises(ValueError):
+        apply_fix(_sample_config(), ["agents", "main", "provider"], "")
+
+
+def test_apply_fix_rejects_empty_list_for_models():
+    with pytest.raises(ValueError):
+        apply_fix(_sample_config(), ["agents", "main", "model_connections", "groq", "models"], [])
+
+
+def test_apply_fix_rejects_empty_string_item_in_models():
+    with pytest.raises(ValueError):
+        apply_fix(
+            _sample_config(),
+            ["agents", "main", "model_connections", "groq", "models"],
+            ["ok", ""],
+        )
