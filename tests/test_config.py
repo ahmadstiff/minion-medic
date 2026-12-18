@@ -421,6 +421,27 @@ def test_apply_config_fix_updates_api_key_env_on_disk(tmp_path):
     assert overrides["api_key_env"] == "GROQ_API_KEY"
 
 
+def test_apply_config_fix_redacts_old_value_when_it_was_a_literal_secret(tmp_path):
+    config = _sample_config()
+    config["agents"]["main"]["model_connections"]["groq"]["provider_config_overrides"][
+        "api_key_env"
+    ] = "not-a-valid-env-name"
+    config_path = _write_config(tmp_path, config)
+    _, apply_config_fix = config_tools(config_path)
+    path = [
+        "agents",
+        "main",
+        "model_connections",
+        "groq",
+        "provider_config_overrides",
+        "api_key_env",
+    ]
+
+    result = json.loads(apply_config_fix(path, "GROQ_API_KEY"))
+
+    assert result["old"] == "[REDACTED]"
+
+
 def test_apply_config_fix_rejects_non_allowlisted_key(tmp_path):
     config_path = _write_config(tmp_path, _sample_config())
     _, apply_config_fix = config_tools(config_path)
@@ -544,6 +565,22 @@ def test_apply_config_fix_writes_backup_with_old_content(tmp_path):
     apply_config_fix(["agents", "main", "provider"], "groq")
 
     backup_path = tmp_path / "agents.json.bak"
+    assert backup_path.read_text() == original
+
+
+def test_apply_config_fix_does_not_follow_a_symlinked_backup_path(tmp_path):
+    config_path = _write_config(tmp_path, _sample_config())
+    original = config_path.read_text()
+    outside_target = tmp_path.parent / "outside-target.txt"
+    outside_target.write_text("do not overwrite me")
+    backup_path = tmp_path / "agents.json.bak"
+    backup_path.symlink_to(outside_target)
+    _, apply_config_fix = config_tools(config_path)
+
+    apply_config_fix(["agents", "main", "provider"], "groq")
+
+    assert outside_target.read_text() == "do not overwrite me"
+    assert not backup_path.is_symlink()
     assert backup_path.read_text() == original
 
 

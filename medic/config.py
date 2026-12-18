@@ -123,20 +123,27 @@ def _get_path(config: dict, key_path: list[str]):
     return node
 
 
-def _write_config(config_path: Path, new_config: dict) -> None:
-    old_content = config_path.read_text(encoding="utf-8")
-    mode = config_path.stat().st_mode
-    config_path.with_name(config_path.name + ".bak").write_text(old_content, encoding="utf-8")
+def _redact_at_key(last_key: str, value: object) -> object:
+    return redact({last_key: value})[last_key]
 
-    fd, tmp_name = tempfile.mkstemp(dir=config_path.parent, prefix=config_path.name)
+
+def _atomic_write(path: Path, content: str, mode: int) -> None:
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=path.name)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as tmp_file:
-            tmp_file.write(json.dumps(new_config, indent=2))
+            tmp_file.write(content)
         os.chmod(tmp_name, mode)
-        os.replace(tmp_name, config_path)
+        os.replace(tmp_name, path)
     except BaseException:
         os.unlink(tmp_name)
         raise
+
+
+def _write_config(config_path: Path, new_config: dict) -> None:
+    old_content = config_path.read_text(encoding="utf-8")
+    mode = config_path.stat().st_mode
+    _atomic_write(config_path.with_name(config_path.name + ".bak"), old_content, mode)
+    _atomic_write(config_path, json.dumps(new_config, indent=2), mode)
 
 
 def config_tools(config_path: Path) -> list[Callable[..., str]]:
@@ -157,7 +164,11 @@ def config_tools(config_path: Path) -> list[Callable[..., str]]:
         new_config = apply_fix(config, key_path, value)
         _write_config(config_path, new_config)
         return json.dumps(
-            {"changed": ".".join(key_path), "old": redact(old_value), "new": redact(value)}
+            {
+                "changed": ".".join(key_path),
+                "old": _redact_at_key(key_path[-1], old_value),
+                "new": _redact_at_key(key_path[-1], value),
+            }
         )
 
     return [read_config, apply_config_fix]
